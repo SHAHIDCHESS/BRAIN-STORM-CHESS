@@ -1,0 +1,317 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole { OWNER ADMIN COACH ACCOUNTANT STAFF }
+enum RecordStatus { ACTIVE INACTIVE ARCHIVED }
+enum StudentStatus { ACTIVE INACTIVE LEFT }
+enum FeeFrequency { MONTHLY QUARTERLY HALF_YEARLY YEARLY ONE_TIME }
+enum FeeStatus { PENDING PARTIAL PAID OVERDUE CANCELLED }
+enum PaymentStatus { CREATED AUTHORIZED CAPTURED FAILED REFUNDED PARTIAL }
+enum PaymentLinkStatus { ACTIVE PAID EXPIRED CANCELLED }
+enum PaymentProvider { RAZORPAY }
+enum NotificationChannel { WHATSAPP SMS EMAIL PUSH }
+enum NotificationStatus { QUEUED SENT DELIVERED FAILED }
+enum AttendanceStatus { PRESENT ABSENT LATE EXCUSED }
+enum AuditAction { CREATE UPDATE DELETE LOGIN PAYMENT REFUND SEND_NOTIFICATION }
+
+model Organization {
+  id String @id @default(cuid())
+  name String
+  slug String @unique
+  logoUrl String?
+  phone String?
+  email String?
+  address String?
+  timezone String @default("Asia/Kolkata")
+  currency String @default("INR")
+  status RecordStatus @default(ACTIVE)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  users User[]
+  parents Parent[]
+  students Student[]
+  batches Batch[]
+  feePlans FeePlan[]
+  fees Fee[]
+  payments Payment[]
+  paymentLinks PaymentLink[]
+  notifications Notification[]
+  auditLogs AuditLog[]
+}
+
+model User {
+  id String @id @default(cuid())
+  organizationId String
+  name String
+  email String?
+  phone String?
+  passwordHash String?
+  role UserRole @default(STAFF)
+  status RecordStatus @default(ACTIVE)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  coachedBatches Batch[] @relation("BatchCoach")
+  auditLogs AuditLog[]
+  @@index([organizationId])
+  @@index([email])
+}
+
+model Parent {
+  id String @id @default(cuid())
+  organizationId String
+  name String
+  phone String?
+  whatsappNumber String?
+  email String?
+  address String?
+  status RecordStatus @default(ACTIVE)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  students Student[]
+  notifications Notification[]
+  @@index([organizationId])
+  @@index([phone])
+}
+
+model Student {
+  id String @id @default(cuid())
+  organizationId String
+  parentId String?
+  studentCode String
+  firstName String
+  lastName String?
+  dateOfBirth DateTime?
+  gender String?
+  phone String?
+  email String?
+  joiningDate DateTime?
+  photoUrl String?
+  notes String?
+  status StudentStatus @default(ACTIVE)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  parent Parent? @relation(fields: [parentId], references: [id], onDelete: SetNull)
+  batches StudentBatch[]
+  fees Fee[]
+  payments Payment[]
+  attendance Attendance[]
+  notifications Notification[]
+  @@unique([organizationId, studentCode])
+  @@index([organizationId])
+  @@index([parentId])
+  @@index([firstName, lastName])
+}
+
+model Batch {
+  id String @id @default(cuid())
+  organizationId String
+  coachId String?
+  name String
+  level String?
+  monthlyFee Decimal @db.Decimal(10,2)
+  days String?
+  startTime String?
+  endTime String?
+  room String?
+  status RecordStatus @default(ACTIVE)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  coach User? @relation("BatchCoach", fields: [coachId], references: [id], onDelete: SetNull)
+  students StudentBatch[]
+  attendance Attendance[]
+  @@index([organizationId])
+  @@index([coachId])
+}
+
+model StudentBatch {
+  id String @id @default(cuid())
+  studentId String
+  batchId String
+  startDate DateTime
+  endDate DateTime?
+  status RecordStatus @default(ACTIVE)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  batch Batch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  @@unique([studentId, batchId, startDate])
+  @@index([studentId])
+  @@index([batchId])
+}
+
+model FeePlan {
+  id String @id @default(cuid())
+  organizationId String
+  name String
+  amount Decimal @db.Decimal(10,2)
+  frequency FeeFrequency @default(MONTHLY)
+  dueDay Int @default(5)
+  lateFee Decimal @db.Decimal(10,2) @default(0)
+  description String?
+  status RecordStatus @default(ACTIVE)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  fees Fee[]
+  @@index([organizationId])
+}
+
+model Fee {
+  id String @id @default(cuid())
+  organizationId String
+  studentId String
+  feePlanId String?
+  invoiceNumber String
+  billingMonth Int?
+  billingYear Int?
+  amount Decimal @db.Decimal(10,2)
+  discount Decimal @db.Decimal(10,2) @default(0)
+  lateFee Decimal @db.Decimal(10,2) @default(0)
+  tax Decimal @db.Decimal(10,2) @default(0)
+  totalAmount Decimal @db.Decimal(10,2)
+  dueDate DateTime
+  status FeeStatus @default(PENDING)
+  paidAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  feePlan FeePlan? @relation(fields: [feePlanId], references: [id], onDelete: SetNull)
+  payments Payment[]
+  paymentLinks PaymentLink[]
+  @@unique([organizationId, invoiceNumber])
+  @@index([organizationId])
+  @@index([studentId])
+  @@index([status])
+  @@index([dueDate])
+  @@index([billingYear, billingMonth])
+}
+
+model PaymentLink {
+  id String @id @default(cuid())
+  organizationId String
+  feeId String
+  provider PaymentProvider
+  providerLinkId String?
+  referenceId String @unique
+  shortCode String @unique
+  url String
+  amount Decimal @db.Decimal(10,2)
+  status PaymentLinkStatus @default(ACTIVE)
+  expiresAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  fee Fee @relation(fields: [feeId], references: [id], onDelete: Cascade)
+  payments Payment[]
+  @@index([organizationId])
+  @@index([feeId])
+  @@index([providerLinkId])
+}
+
+model Payment {
+  id String @id @default(cuid())
+  organizationId String
+  feeId String
+  studentId String
+  paymentLinkId String?
+  provider PaymentProvider
+  providerPaymentId String?
+  providerOrderId String?
+  amount Decimal @db.Decimal(10,2)
+  currency String @default("INR")
+  status PaymentStatus @default(CREATED)
+  paymentMethod String?
+  paidAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  fee Fee @relation(fields: [feeId], references: [id], onDelete: Cascade)
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  paymentLink PaymentLink? @relation(fields: [paymentLinkId], references: [id], onDelete: SetNull)
+  @@index([organizationId])
+  @@index([feeId])
+  @@index([studentId])
+  @@index([providerPaymentId])
+  @@index([status])
+}
+
+model WebhookEvent {
+  id String @id @default(cuid())
+  provider String
+  eventId String
+  eventType String
+  payload Json
+  processed Boolean @default(false)
+  processedAt DateTime?
+  createdAt DateTime @default(now())
+  @@unique([provider, eventId])
+  @@index([eventType])
+}
+
+model Notification {
+  id String @id @default(cuid())
+  organizationId String
+  studentId String?
+  parentId String?
+  channel NotificationChannel
+  type String
+  message String
+  status NotificationStatus @default(QUEUED)
+  providerMessageId String?
+  sentAt DateTime?
+  createdAt DateTime @default(now())
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  student Student? @relation(fields: [studentId], references: [id], onDelete: SetNull)
+  parent Parent? @relation(fields: [parentId], references: [id], onDelete: SetNull)
+  @@index([organizationId])
+  @@index([studentId])
+  @@index([parentId])
+  @@index([status])
+}
+
+model Attendance {
+  id String @id @default(cuid())
+  studentId String
+  batchId String
+  date DateTime
+  status AttendanceStatus
+  markedBy String?
+  remarks String?
+  createdAt DateTime @default(now())
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  batch Batch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  @@unique([studentId, batchId, date])
+  @@index([studentId])
+  @@index([batchId])
+  @@index([date])
+}
+
+model AuditLog {
+  id String @id @default(cuid())
+  organizationId String
+  userId String?
+  action AuditAction
+  entityType String
+  entityId String?
+  oldData Json?
+  newData Json?
+  ipAddress String?
+  createdAt DateTime @default(now())
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+  @@index([organizationId])
+  @@index([userId])
+  @@index([entityType, entityId])
+  @@index([createdAt])
+}

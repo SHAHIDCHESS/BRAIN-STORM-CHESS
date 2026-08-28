@@ -1,0 +1,5 @@
+@import "tailwindcss";
+
+:root { color-scheme: light; }
+body { margin: 0; background: #f6f7fb; color: #111827; }
+* { box-sizing: border-box; }
